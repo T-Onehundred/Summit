@@ -1,20 +1,39 @@
 import {icons} from './icons.js'
+import {solid} from './icons-solid.js'
 import {today,add,addMonths,weekday,weekdays,monday,diff,validDay,iconList,frequencies,currencies,
   billCategories,billCycles,billDates,billRows,billStats,markBill,monthStart,monthEnd,migrate,
   fresh,validate,forecast,payments,sum,balance,daily,streak,scheduled,progress,percent,key,
   pastBalances,reaching,campsPassed,pots,unpotted,pace,budget,payPeriod,billCosts,billIcon,guessCategory,
-  bestStreak,habitRate,countOn,bump,restDay,resting,setPaused,paused,weekStats} from './model.js'
+  bestStreak,habitRate,countOn,bump,restDay,resting,setPaused,paused,weekStats,skipIcons,spreadsheet} from './model.js'
 import {mountChart} from './chart.js'
-import {mountClimb} from './climb.js'
+import {mountClimb,climbCard as paintClimb,skyAt} from './climb.js'
+import {patches,patch,shine,standing,earned,perfectDays} from './patches.js'
+import {understand} from './phrases.js'
+import {play} from './sound.js'
 import {buildCalendar} from './calendar.js'
 import {VERSION,BUILD} from './version.js'
 import preset from './starter.js'
 
 const $=s=>document.querySelector(s), app=$('#app'), sheet=$('#sheet')
 const STORE='summit.daily.v1', SAFETY=STORE+'.safety', META=STORE+'.meta'
-const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
-const buzz=ms=>{try{navigator.vibrate?.(ms)}catch{}}
+const calm=()=>meta.calm||matchMedia('(prefers-reduced-motion: reduce)').matches
+// Android buzzes when asked. Some iPhones give a small tap when a switch flips,
+// so a hidden one is flipped instead. If the phone won't, nothing happens.
+let flick=null
+const buzz=ms=>{
+  if(meta.touch===false)return
+  try {
+    if(navigator.vibrate)return navigator.vibrate(ms)
+    if(!flick){
+      flick=document.createElement('label');flick.ariaHidden='true';flick.style.cssText='position:fixed;left:-99px;top:0;opacity:0;pointer-events:none'
+      flick.innerHTML='<input type="checkbox" switch tabindex="-1">';document.body.append(flick)
+    }
+    flick.click()
+  }catch{}
+}
+const snd=(name,n)=>play(meta.sound===true,name,n)
 let now=today(), day=now, month=now.slice(0,7)+'-01'
+let veil=false, peek=false, came=''
 let data, locked=false, raw=null, filter='All', extra=0, week=monday(now), undoRaw=null
 // Small facts about this device, kept apart from the tracker and its backups.
 let meta={}
@@ -23,8 +42,10 @@ function remember(values){
   Object.assign(meta,values)
   try{localStorage.setItem(META,JSON.stringify(meta))}catch{}
 }
+// Amounts stay covered when you've hidden them, or asked for that at the start.
+const masked=()=>!peek&&(data.hidden||veil)
 const pages={overview:['Peaks','Overview'],savings:['Wallet','Savings'],bills:['ReceiptText','Bills'],habits:['CircleCheckBig','Habits'],goals:['FlagPeak','Goals']}
-const page=()=>Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'overview'
+const page=()=>location.hash==='#basecamp'?'basecamp':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'overview'
 function warn(msg){$('#storage').hidden=false;$('#storage').textContent=msg}
 try {
   raw=localStorage.getItem(STORE)
@@ -76,6 +97,7 @@ function change(mutator,msg,{restore=false,keep=false,quiet=false}={}) {
   if(locked && !restore) return error('Restore a valid backup in Settings first.')
   const next=structuredClone(data)
   mutator(next)
+  const fresh3=restore?[]:award(next)
   if(!validate(next,now))return error(balance(next)<0?'That would make your balance negative.':'Check the amounts, dates and names before saving.')
   const before=raw, goal=data.goals.find(g=>g.kind==='savings'), camps=goal?campsPassed(data,goal):0
   if(!save(JSON.stringify(next),restore))return
@@ -88,9 +110,17 @@ function change(mutator,msg,{restore=false,keep=false,quiet=false}={}) {
   const reached=after&&after.target===goal.target?campsPassed(data,after):0
   if(reached>camps&&camps>=0&&!restore) {
     toast(reached===4?'You made the summit. '+money(after.target)+' saved.':`Camp ${reached} reached. ${money(after.target*reached/4)} saved.`,true)
-    celebrate()
+    celebrate();snd('camp')
   } else if(msg)toast(msg,!quiet)
+  if(fresh3.length)setTimeout(()=>reveal(fresh3),reached>camps?1500:650)
   return true
+}
+// Patches are kept once earned, so changing a target later never takes one back.
+function award(next) {
+  const got=earned(next,now), mine=next.patches??={}
+  const gained=Object.keys(got).filter(id=>!mine[id])
+  for(const id of gained)mine[id]=got[id]>now?now:got[id]
+  return gained
 }
 function undo() {
   if(!undoRaw)return
@@ -99,7 +129,7 @@ function undo() {
     if(!validate(previous,now)||!save(undoRaw))return
     data=previous;undoRaw=null
     if(sheet.open)sheet.close()
-    render()
+    render();snd('undo')
     toast('Undone')
   }catch{toast('That change can no longer be undone.')}
 }
@@ -109,11 +139,14 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'
 const closed=new Set(['Heart','HeartPulse','Flame','Moon','House','Laptop','ReceiptText','Smartphone','Flag','Bell','Leaf','Brain'])
 const icon=(name,size=20)=>`<svg class="ic${closed.has(name)?' solid-first':''}" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" fill="none">${icons[name]||icons.Target}</svg>`
 const palette={ReceiptText:'sky',Lightbulb:'gold',Zap:'gold',Wifi:'sky',Tv:'purple',Smartphone:'purple',CreditCard:'pink',Dumbbell:'purple',Droplets:'sky',Footprints:'pink',BookOpen:'gold',Moon:'purple',Flame:'gold',Heart:'pink',HeartPulse:'pink',Plane:'sky',Car:'gold',Bike:'purple',Coffee:'gold',Laptop:'sky',Music:'pink',GraduationCap:'sky',House:'gold',
-  Gamepad2:'purple',TrainFront:'sky',PawPrint:'gold',Landmark:'purple',ShoppingCart:'pink',BedDouble:'purple',Apple:'pink',Utensils:'gold',Sun:'gold',Smile:'gold',Timer:'sky',NotebookPen:'sky',Headphones:'pink',Flag:'pink',Pill:'pink',CigaretteOff:'sky',Guitar:'gold',Paintbrush:'purple',Waves:'sky',Gift:'pink',Wrench:'sky',Tent:'gold',Fuel:'gold',Camera:'sky',Brain:'pink',Star:'gold',Trophy:'gold',BriefcaseBusiness:'sky',Flower2:'pink'}
+  Gamepad2:'purple',TrainFront:'sky',PawPrint:'gold',Landmark:'purple',ShoppingCart:'pink',BedDouble:'purple',Apple:'pink',Utensils:'gold',Sun:'gold',Smile:'gold',Timer:'sky',NotebookPen:'sky',Headphones:'pink',Flag:'pink',Pill:'pink',CigaretteOff:'sky',Guitar:'gold',Paintbrush:'purple',Waves:'sky',Gift:'pink',Wrench:'sky',Tent:'gold',Fuel:'gold',Camera:'sky',Burger:'gold',Taxi:'gold',Wine:'pink',Shirt:'sky',Bag:'purple',Popcorn:'pink',Brain:'pink',Star:'gold',Trophy:'gold',BriefcaseBusiness:'sky',Flower2:'pink'}
 const tone=i=>palette[i]||'mint'
-const tile=(i,n=21)=>`<span class="tile ${tone(i)}">${icon(i,n)}</span>`
+// Solid pictures for things, thin lines for controls. A tile lights up when the
+// thing it stands for is done, like a tent with someone home.
+const glyph=(name,size=20)=>solid[name]?`<svg class="ic" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 256 256" fill="currentColor">${solid[name]}</svg>`:icon(name,size)
+const tile=(i,n=21,lit=false)=>`<span class="tile ${tone(i)}${lit?' lit':''}">${glyph(i,n)}</span>`
 // A tile that fills from the bottom as its goal does.
-const fillTile=(g,p)=>`<span class="tile filling ${goalTone(g)}" style="--level:${p}%">${icon(g.icon,21)}</span>`
+const fillTile=(g,p)=>`<span class="tile filling ${goalTone(g)}${p===100?' lit':''}" style="--level:${p}%">${glyph(g.icon,21)}</span>`
 const plural=(n,one,many=one+'s')=>number(n)+' '+(n===1?one:many)
 const counted=(n,unit)=>number(n)+(unit?' '+(n===1?unit.replace(/([^s])s$/,'$1'):unit):'')
 const btn=(action,title,markup,css='iconbtn',attr='')=>`<button type="button" data-action="${esc(action)}" aria-label="${esc(title)}" class="${css}" ${attr}>${markup}</button>`
@@ -131,18 +164,19 @@ function date(d,fmt='full'){return dates[fmt].format(new Date(d))}
 const sym=()=>currencies[data.currency]
 const units=v=>Number(v/100).toFixed(v%100===0?0:2)
 const number=v=>v.toLocaleString('en-GB',{maximumFractionDigits:2})
-const money=v=>data.hidden?'•••••':sym()+(v/100).toLocaleString('en-GB',{minimumFractionDigits:v%100===0?0:2,maximumFractionDigits:2})
-const abbr=v=>data.hidden?'•••':sym()+(v/100).toLocaleString('en-GB',{notation:'compact',maximumFractionDigits:1}).toLowerCase()
+const money=v=>masked()?'•••••':sym()+(v/100).toLocaleString('en-GB',{minimumFractionDigits:v%100===0?0:2,maximumFractionDigits:2})
+const abbr=v=>masked()?'•••':sym()+(v/100).toLocaleString('en-GB',{notation:'compact',maximumFractionDigits:1}).toLowerCase()
 const pctRing=(p,centre,dim=43)=>`<span class="ring" style="--size:${dim}px;--progress:${p*3.6}deg"><b>${centre}</b></span>`
 const bar=(p,id='')=>`<div class="track"><i style="width:${p}%" ${id?`data-bar="${esc(id)}" data-to="${p}"`:''}></i></div>`
 function brand() {
   const billAlert=outstanding(now).length>0
   const items=Object.entries(pages).map(([hash,[i,name]])=>`<a href="#${hash}" ${hash===page()?'aria-current="page"':''}>${icon(i,19)}${name}${hash==='bills'&&billAlert?'<i class="bill-alert" aria-label="Payments due"></i>':''}</a>`).join('')
+  const home=page()==='basecamp'
   return `<header><div class="wrap nav">
     <a class="wordmark" href="#overview"><img src="./assets/logo.svg" alt="" width="39" height="30">Summit</a>
     <nav aria-label="Main">${items}</nav>
-    <div class="profile">${circle('mask',data.hidden?'Show amounts':'Hide amounts',data.hidden?'EyeOff':'Eye',20)}
-    ${btn('settings','Settings',data.name?esc([...data.name][0].toUpperCase()):icon('Settings',20),'avatar')}</div>
+    <div class="profile">${circle('mask',masked()?'Show amounts':'Hide amounts',masked()?'EyeOff':'Eye',20)}
+    ${btn('settings',home?'Close settings':'Settings',home?icon('X',20):data.name?esc([...data.name][0].toUpperCase()):icon('Settings',20),'avatar'+(home?' open':''))}</div>
   </div></header>`
 }
 function heading() {
@@ -152,7 +186,8 @@ function heading() {
     savings:['Savings','Balance, deposits and projections',data.setup?'entry':'setup',data.setup?'Log deposit':'Set up savings'],
     bills:['Bills','Monthly payments and due dates','bill','New bill'],
     goals:['My goals','Track each goal at your own pace','goal','New goal'],
-    habits:['Habits',date(now,'long'),'habit','New habit']
+    habits:['Habits',date(now,'long'),'habit','New habit'],
+    basecamp:['Settings','Your details, feel and data','quick','Quick add']
   }[page()]
   return `<div class="intro"><div><h1>${title}<span class="dot">.</span></h1>
   <div class="subtitle">${['overview','habits'].includes(page())?icon('CalendarDays',16):''}${sub}</div></div>
@@ -175,8 +210,8 @@ function hero(f,end) {
   return `<section class="hero card">
     <div class="scene">
     <div class="row herohead"><div class="balance-label">${icon('Wallet',20)}Total savings</div>${dateButton(end)}</div>
-    <div>${roll('current',f.current,'amount'+(money(f.current).length>11?' smaller':''))}</div>
-    <div class="outlook">${icon('TrendingUp',19)}<strong>${money(f.total)}</strong> projected${data.hidden||f.total===f.current?'':`<span class="gain">+${money(f.total-f.current)}</span>`}</div>
+    <div class="peekable">${roll('current',f.current,'amount'+(money(f.current).length>11?' smaller':''))}</div>
+    <div class="outlook">${icon('TrendingUp',19)}<strong>${masked()?'Hold the dots to peek':money(f.total)}</strong>${masked()?'':' projected'}${masked()||f.total===f.current?'':`<span class="gain">+${money(f.total-f.current)}</span>`}</div>
     <div class="plot" tabindex="0" role="slider" aria-label="Savings by day, past and projected" aria-valuemin="0"></div>
     </div>
     <div class="herofoot row">
@@ -197,7 +232,7 @@ function glance(f) {
       !info.list.length?'None':left?left+' left':'Done','Habits')}
     ${owed.length?seg(owed.some(r=>r.due<now)?'overdue':'page|bills',tile('ReceiptText',18),owed.length+' due','Bills','late'):
       check.length?seg('overdue',tile('ReceiptText',18),check.length+' to check','Bills','check-auto'):
-      seg('page|bills',tile('ReceiptText',18),soon?date(soon.due,'compact'):'Clear',soon?'Next bill':'Bills')}
+      seg('page|bills',tile('ReceiptText',18,!soon),soon?date(soon.due,'compact'):'Clear',soon?'Next bill':'Bills')}
     ${!data.setup?seg('setup',tile('Coins',18),'Set up','Savings'):
       next?seg('entry|'+next.ref,tile('Coins',18),next.day===now?'Today':date(next.day,'compact'),'Deposit',next.day===now?'check-auto':''):
       seg('plan',tile('Coins',18),'Add','Deposit plan')}
@@ -211,10 +246,10 @@ function habitRows(info) {
   return info.list.map(h=>{
     const done=h.done.includes(day), n=streak(h,day), has=countOn(h,day)
     const mark=h.count&&!done?`<span class="tally" style="--progress:${Math.min(360,360*has/h.count)}deg">${icon('Plus',15)}</span>`:`<span class="check">${icon('Check',18)}</span>`
-    return `<div class="task ${done?'checked':''}">
-      ${btn('habitinfo|'+h.id,h.title+' history',tile(h.icon),'edit-tile')}
+    return `<div class="swipe" data-right="tick|${h.id}" data-rlabel="${done?'Undo':h.count?'Add':'Done'}" ${day===now&&!done?`data-left="rest|${h.id}" data-llabel="Day off"`:''}><div class="task ${done?'checked':''}">
+      ${btn('habitinfo|'+h.id,h.title+' history',tile(h.icon,21,done),'edit-tile')}
       ${btn('tick|'+h.id,h.title+(h.count?`, ${number(has)} of ${number(h.count)} ${h.unit}`:''),`<span class="taskname">${esc(h.title)}${h.count?`<small>${number(has)} of ${number(h.count)} ${esc(h.unit)}</small>`:''}</span>${n?`<span class="streak">${icon('Flame',15)}${n}</span>`:''}${mark}`,'task-toggle',h.count&&!done?'':`aria-pressed="${done}"`)}
-    </div>`
+    </div></div>`
   }).join('')+rest
 }
 function habitPanel(full=false) {
@@ -281,7 +316,7 @@ function goalSection(full=false) {
   }
   const all={All:data.goals,Active:active,Completed:done}[filter]
   return `<section class="goals-area">
-    <div class="row sectionhead"><div class="segments">${['All','Active','Completed'].map(k=>btn('filter|'+k,k,k,filter===k?'chosen':'',`aria-pressed="${filter===k}"`)).join('')}</div>
+    <div class="row sectionhead"><div class="segments" data-thumb="goals" style="--n:3;--i:${['All','Active','Completed'].indexOf(filter)}"><i class="thumb"></i>${['All','Active','Completed'].map(k=>btn('filter|'+k,k,k,filter===k?'chosen':'',`aria-pressed="${filter===k}"`)).join('')}</div>
     <span class="subtle">${done.length} of ${data.goals.length} complete</span></div>
     <div class="goals">${all.map(displayGoal).join('')||`<div class="card empty-card">${icon('FlagPeak',34)}<p>${filter==='Completed'?'Nothing finished yet. Your first one will plant its flag here.':'No goals here yet.'}</p></div>`}</div></section>`
 }
@@ -356,8 +391,8 @@ function climbCard(f,end,goal) {
   return `<section class="hero card climb">
     <div class="scene">
       <div class="row herohead"><button type="button" class="balance-label" data-action="detail|${goal.id}">${esc(goal.title)}${icon('ChevronRight',17)}</button>${dateButton(end)}</div>
-      <div class="climbtext"><div>${roll('current',f.current,'amount'+(money(f.current).length>10?' smaller':''))}</div>
-      <div class="outlook">of ${money(goal.target)}</div></div>
+      <div class="climbtext"><div class="peekable">${roll('current',f.current,'amount'+(money(f.current).length>10?' smaller':''))}</div>
+      <div class="outlook">${masked()?'Hold the dots to peek':'of '+money(goal.target)}</div></div>
       <div class="mountain" tabindex="0" role="slider" aria-orientation="vertical" aria-label="Your climb to ${esc(goal.title)}" aria-valuemin="0" aria-valuemax="100"></div>
     </div>
     <div class="herofoot row"><div class="next">${tile(passed<4?(passed===3?'FlagPeak':'Tent'):'FlagPeak',20)}<div><small>${passed<4?(passed===3?'The summit':'Camp '+(passed+1))+(at.by?', around '+date(at.by,'compact'):''):'You made the summit'}</small>
@@ -366,6 +401,7 @@ function climbCard(f,end,goal) {
   </section>`
 }
 let lastClimb=null
+const south=()=>{try{return /^(Australia|Antarctica|Indian\/(Mauritius|Reunion)|Pacific\/(Auckland|Fiji|Tongatapu)|America\/(Sao_Paulo|Argentina|Buenos|Santiago|Montevideo|Lima|La_Paz|Asuncion)|Africa\/(Johannesburg|Harare|Maputo|Lusaka|Windhoek))/.test(Intl.DateTimeFormat().resolvedOptions().timeZone)}catch{return false}}
 function drawClimb() {
   const goal=data.goals.find(g=>g.kind==='savings'), box=$('.mountain')
   if(!box||!goal)return
@@ -374,14 +410,22 @@ function drawClimb() {
   const short=v=>money(v).length>7?abbr(v):money(v)
   const camps=[.25,.5,.75,1].map((at,i)=>{
     const amount=goal.target*at,w=when(amount)
-    return {at,lit:w.done,lines:[data.hidden?(at===1?'Summit':'Camp '+(i+1)):short(Math.round(amount/100)*100),
+    return {at,lit:w.done,lines:[masked()?(at===1?'Summit':'Camp '+(i+1)):short(Math.round(amount/100)*100),
       w.done?(w.on?date(w.on,'compact'):'Day one'):w.by?date(w.by,w.by.slice(0,4)===now.slice(0,4)?'compact':'my'):'']}
   })
-  const to=f.current/goal.target
-  mountClimb(box,{from:lastClimb??to,now:to,planned:f.total/goal.target,camps,
+  const to=f.current/goal.target, stars=perfectDays(data,add(now,-29),now)
+  // A notch on the rope is about a fifteenth of a usual deposit, rounded to
+  // something you'd say out loud.
+  const usual=f.rows[0]?.amount||data.plans.at(-1)?.amount||goal.target/50
+  const step=[500000,200000,100000,50000,20000,10000,5000,2000,1000,500,200,100].find(n=>n<=usual/12)||100
+  mountClimb(box,{from:lastClimb??to,now:to,planned:f.total/goal.target,camps,still:calm(),
+    sky:skyAt(new Date().getHours()),time:Date.now(),south:south(),stars,
+    caption:stars.length?`${plural(stars.length,'star')} for your perfect days this past month`:'Finish every habit in a day to light a star',
+    pull:{step,total:goal.target,say:n=>masked()?'+•••':'+'+money(n),feel:(kind,n)=>{buzz(kind==='camp'?18:5);snd(kind==='camp'?'done':'notch',n)},done:n=>pad({amount:n})},
+    hint:meta.pulled?null:()=>remember({pulled:true}),
     when(p){
       const amount=Math.round(goal.target*p/100)*100,w=when(amount)
-      return (data.hidden?Math.round(p*100)+'%':money(amount))+(w.done?w.on?', '+date(w.on,'compact'):', already there':w.by?', around '+date(w.by,'compact'):', beyond your plan')
+      return (masked()?Math.round(p*100)+'%':money(amount))+(w.done?w.on?', '+date(w.on,'compact'):', already there':w.by?', around '+date(w.by,'compact'):', beyond your plan')
     }})
   lastClimb=to
 }
@@ -406,14 +450,7 @@ function moneyView(f,end) {
   if(!data.setup)return `<div class="split">${welcome()}</div>`
   return `<div class="split">
     ${goal?climbCard(f,end,goal):hero(f,end)}
-    <section class="card pad scenario">
-    <div class="row"><h2>What if?</h2><b id="extra-value">+${money(extra*100)}</b></div>
-    <p class="subtle">${f.rows.length?'Add a little more to each of your '+f.rows.length+' planned deposits.':'Add a future deposit or a later date to try different amounts.'}</p>
-    <input type="range" min="0" max="500" step="5" id="extra" aria-label="Extra per deposit" value="${extra}" style="--fill:${extra/5}%" ${!f.rows.length?'disabled':''}>
-    <div class="estimate" id="scenario" aria-live="polite">${gainText(f)}</div>
-    <div class="scenario-actions">${btn('applyextra','Add this to my plan','Add it to my plan','button solid','id="apply-extra" '+(extra?'':'disabled'))}
-    ${btn('breakdown','Month by month',icon('ChartSpline',18)+'Month by month','button ghost')}</div>
-    </section>
+    ${skipCard()}
     </div>
     ${goal?'':`<button type="button" class="card banner" data-action="newtarget">${tile('FlagPeak')}<span class="grow"><b>Choose your summit</b><small>Set a savings target to see your climb, camp by camp.</small></span>${icon('ChevronRight',18)}</button>`}
     <div class="cols"><div class="stack">
@@ -422,11 +459,19 @@ function moneyView(f,end) {
     ${planRows()}
     ${btn('opening','Edit opening balance, '+money(data.opening),`<span>Opening balance</span><b>${money(data.opening)}</b>${icon('Pencil',16)}`,'opening')}
     ${overdue.length?btn('missed','Review unlogged deposits',icon('Clock3',17)+plural(overdue.length,'past deposit')+' to review','textlink gold'):''}
-    </section></div>
+    </section></div><div class="stack">
+    <section class="card pad scenario">
+    <div class="row"><h2>What if?</h2><b id="extra-value">+${money(extra*100)}</b></div>
+    <p class="subtle">${f.rows.length?'Add a little more to each of your '+f.rows.length+' planned deposits.':'Add a future deposit or a later date to try different amounts.'}</p>
+    <input type="range" min="0" max="500" step="5" id="extra" aria-label="Extra per deposit" value="${extra}" style="--fill:${extra/5}%" ${!f.rows.length?'disabled':''}>
+    <div class="estimate" id="scenario" aria-live="polite">${gainText(f)}</div>
+    <div class="scenario-actions">${btn('applyextra','Add this to my plan','Add it to my plan','button solid','id="apply-extra" '+(extra?'':'disabled'))}
+    ${btn('breakdown','Month by month',icon('ChartSpline',18)+'Month by month','button ghost')}</div>
+    </section>
     <section class="card pad"><div class="row"><h2>Activity</h2>${btn('withdraw','Log withdrawal',icon('Minus',17)+'Withdraw','textlink')}</div>
     ${transactionRows(entries.slice(0,5))}
     ${entries.length>5?btn('activity','View all transactions','View all '+entries.length,'textlink'):''}
-    </section></div>`
+    </section></div></div>`
 }
 const horizon=()=>data.until<now?addMonths(now,6):data.until
 const getForecast=()=>forecast(data,now,horizon())
@@ -436,13 +481,13 @@ function draw() {
     // Show where the money has been as well as where it's going.
     const first=data.entries.map(e=>e.date).sort()[0]
     const back=first&&first<now?Math.min(120,Math.round(diff(end,now)*.55),diff(now,first)+1):0
-    mountChart($('.plot'),{f,past:back>6?pastBalances(data,add(now,-back),now):null,now,end},money,abbr,date,data.hidden)
+    mountChart($('.plot'),{f,past:back>6?pastBalances(data,add(now,-back),now):null,now,end},money,abbr,date,masked())
   }
   drawClimb()
 }
 
 let billingMonth=monthStart(now),billFilter='All'
-const billMoney=(amount,currency)=>data.hidden?'•••••':currencies[currency]+(amount/100).toLocaleString('en-GB',{minimumFractionDigits:amount%100===0?0:2,maximumFractionDigits:2})
+const billMoney=(amount,currency)=>masked()?'•••••':currencies[currency]+(amount/100).toLocaleString('en-GB',{minimumFractionDigits:amount%100===0?0:2,maximumFractionDigits:2})
 const needsConfirm=r=>r.bill.autopay&&r.due<now
 function dueLabel(r) {
   const n=diff(r.due,now)
@@ -461,10 +506,10 @@ function outstanding(end) {
 function billRow(r) {
   const b=r.bill, check=!r.on&&needsConfirm(r), late=!r.on&&r.due<now&&!check, ref=b.id+'|'+r.due
   const label=b.title+', '+billMoney(r.amount,r.currency)+', '+dueLabel(r)
-  return `<div class="billrow ${r.on?'checked':''}">
-    ${btn('billdetail|'+ref,label,`${tile(billIcon(b),20)}<span class="grow"><b>${esc(b.title)}</b><small class="${r.on?'accent':late?'red':check?'gold-text':''}">${dueLabel(r)}${b.autopay&&!check&&!r.on?`<span class="auto">${icon('Repeat2',13)}auto</span>`:''}</small></span><strong>${billMoney(r.amount,r.currency)}</strong>`,'billopen')}
+  return `<div class="swipe" data-right="billpaid|${ref}" data-rlabel="${r.on?'Not paid':'Paid'}" data-left="billdetail|${ref}" data-llabel="Details"><div class="billrow ${r.on?'checked':''}">
+    ${btn('billdetail|'+ref,label,`${tile(billIcon(b),20,!!r.on)}<span class="grow"><b>${esc(b.title)}</b><small class="${r.on?'accent':late?'red':check?'gold-text':''}">${dueLabel(r)}${b.autopay&&!check&&!r.on?`<span class="auto">${icon('Repeat2',13)}auto</span>`:''}</small></span><strong>${billMoney(r.amount,r.currency)}</strong>`,'billopen')}
     ${btn('billpaid|'+ref,(r.on?'Mark unpaid, ':'Mark paid, ')+b.title,`<span class="check">${icon('Check',17)}</span>`,'billcheck',`aria-pressed="${!!r.on}"`)}
-    </div>`
+    </div></div>`
 }
 // Every day of the month along one line. Taller means a bigger bill.
 function monthStrip(rows) {
@@ -550,7 +595,7 @@ function billsView() {
     </div>
     <div class="billMain">${data.bills.length?`<section class="card pad bill-list"><div class="row"><h2>Payments</h2>
        ${btn('billmanage','Manage bills',icon('SlidersHorizontal',16)+'Manage','textlink')}</div>
-       <div class="segments">${['All','Unpaid','Paid'].map(k=>btn('billfilter|'+k,k,k,billFilter===k?'chosen':'',`aria-pressed="${billFilter===k}"`)).join('')}</div>
+       <div class="segments" data-thumb="bills" style="--n:3;--i:${['All','Unpaid','Paid'].indexOf(billFilter)}"><i class="thumb"></i>${['All','Unpaid','Paid'].map(k=>btn('billfilter|'+k,k,k,billFilter===k?'chosen':'',`aria-pressed="${billFilter===k}"`)).join('')}</div>
        ${filtered.map(billRow).join('')||`<div class="empty">${icon('ReceiptText',26)}<p>${billFilter==='Unpaid'&&paid.length?'All bills paid this month.':'No matching bills this month.'}</p></div>`}
        </section>${costCard()}`:quick}
     </div>
@@ -618,7 +663,7 @@ function billDetail(id,due) {
 }
 function billToggle(id,due) {
   const b=item('bills',id), paid=b.paid.some(p=>p.due===due)
-  buzz(8)
+  buzz(8);snd(paid?'untick':'tick')
   change(d=>markBill(d.bills.find(o=>o.id===id),due,paid?'':b.autopay&&due<now?due:now),b.title+(paid?' marked unpaid':' paid'))
 }
 function manageBills(){
@@ -669,11 +714,11 @@ function reminders() {
     box('bills','Bills','Each due date, repeating',saved.bills)+box('deposits','Savings deposits','The days you plan to put money away',saved.deposits)+
     box('evening','Daily habit check-in','A nudge to tick off the day',saved.checkin)+
     pair(select('lead','Remind me',{0:'9am on the day',1:'9am the day before',2:'9am two days before'},String(saved.lead)),`<div id="checkin-time">${input('checkin','Check-in at',saved.checkin||'20:00','type="time" required')}</div>`)+
-    helper(data.hidden?'Amounts are hidden, so they’ll be left out of the calendar too.':'Amounts go in the event notes. Hide amounts first if you’d rather leave them out.')+
+    helper(masked()?'Amounts are hidden, so they’ll be left out of the calendar too.':'Amounts go in the event notes. Hide amounts first if you’d rather leave them out.')+
     helper('On iPhone, pick Calendar if it’s offered. Otherwise save it to Files, tap the file, then Add All. Added it before? Delete the old Summit events first so you don’t get two.'),
     'Create calendar file',async v=>{
       const options={bills:!!v.bills,deposits:!!v.deposits,lead:Number(v.lead),checkin:v.evening?v.checkin:''}
-      const made=buildCalendar(data,now,{...options,stamp:new Date().toISOString().replace(/[-:]|\.\d+/g,''),amount:(n,c)=>data.hidden?'':billMoney(n,c)})
+      const made=buildCalendar(data,now,{...options,stamp:new Date().toISOString().replace(/[-:]|\.\d+/g,''),amount:(n,c)=>masked()?'':billMoney(n,c)})
       if(!made.count)return error('Nothing to add yet. Pick at least one, or add a bill with a date still to come.')
       remember({reminders:options})
       if(await saveFile('Summit reminders.ics',made.text,'text/calendar')){sheet.close();toast(plural(made.count,'reminder')+' ready for your calendar')}
@@ -690,12 +735,13 @@ function render() {
   const active=document.activeElement?.closest?.('#app [data-action]')?.dataset.action
   const scroll=$('.tasks')?.scrollTop||0
   rendered=name
-  document.title='Summit, '+pages[name][1]
+  document.title='Summit, '+(pages[name]?.[1]||'Settings')
+  document.documentElement.dataset.sky=skyAt(new Date().getHours())
   const f=getForecast()
   const views={overview:()=>`${nudge()}${glance(f)}<div class="split">${hero(f,horizon())}${habitPanel()}</div>${data.income?`<div class="cols overpay">${paydayCard(true)}<div>${dashboardBills()}</div></div>`:dashboardBills()}${goalSection()}`,
-    savings:()=>moneyView(f,horizon()),bills:billsView,habits:habitsView,goals:()=>goalSection(true)}
+    savings:()=>moneyView(f,horizon()),bills:billsView,habits:habitsView,goals:()=>goalSection(true),basecamp:basecampView}
   app.innerHTML=`${brand()}<main class="wrap page-${name}">${heading()}${views[name]()}</main>`
-  draw()
+  draw();drawDock()
   settle(same)
   if(same) {
     if($('.tasks'))$('.tasks').scrollTop=scroll
@@ -714,6 +760,11 @@ function render() {
 // they were and travel to where they are now.
 function settle(same) {
   const seen={}
+  for(const el of document.querySelectorAll('#app [data-thumb]')) {
+    const id='thumb-'+el.dataset.thumb,to=el.style.getPropertyValue('--i'),from=bars[id],thumb=el.firstElementChild
+    if(same&&from!==undefined&&from!==to&&!calm()){el.style.setProperty('--i',from);thumb.getBoundingClientRect();el.style.setProperty('--i',to)}
+    seen[id]=to
+  }
   for(const el of document.querySelectorAll('#app [data-bar]')) {
     const id=el.dataset.bar,to=Number(el.dataset.to)
     if(same&&bars[id]!==undefined&&bars[id]!==to&&!calm()){el.style.width=bars[id]+'%';el.getBoundingClientRect();el.style.width=to+'%'}
@@ -723,7 +774,7 @@ function settle(same) {
   for(const el of document.querySelectorAll('#app [data-roll]')) {
     const id=el.dataset.roll,to=Number(el.dataset.value),from=rolled[id]
     rolled[id]=to
-    if(!same||from===undefined||from===to||data.hidden||calm())continue
+    if(!same||from===undefined||from===to||masked()||calm())continue
     const begin=performance.now()
     const tick=t=>{
       if(!el.isConnected)return
@@ -736,6 +787,7 @@ function settle(same) {
 }
 // One quiet line at the top of Overview, and only when it matters.
 function nudge() {
+  if(!locked&&meta.seen!==VERSION&&data.habits.some(h=>h.done.length))return `<section class="nudge">${glyph('Sparkles',20)}<span class="grow"><b>Summit 3 is here</b><small>New buttons, patches and a mountain you can pull.</small></span>${btn('whatsnew','See what’s new','Look','textlink')}${circle('seen','Dismiss','X',17)}</section>`
   const size=data.entries.length+data.habits.reduce((n,h)=>n+h.done.length,0)+data.bills.length*3
   const age=meta.backup?diff(now,meta.backup):null
   if(locked||size<25||(age!==null&&age<30)||(meta.snooze&&meta.snooze>now))return ''
@@ -743,7 +795,9 @@ function nudge() {
 }
 let resizeTimer
 window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(draw,80)})
-window.addEventListener('hashchange',()=>{
+window.addEventListener('hashchange',e=>{
+  const last=new URL(e.oldURL).hash.slice(1)
+  if(last!=='basecamp')came=last
   sheet.close()
   if(page()==='overview')day=now
   if(page()==='habits')month=day.slice(0,7)+'-01'
@@ -752,6 +806,388 @@ window.addEventListener('hashchange',()=>{
   window.scrollTo(0,0)
 })
 
+
+// ---- The bar along the bottom. It stays put while pages change behind it, so
+// the lens can glide, and a thumb can slide along it to switch.
+const dock=$('#dock')
+function drawDock() {
+  const names=Object.keys(pages),at=names.indexOf(page())
+  if(!dock.firstChild) {
+    dock.innerHTML=`<div class="rail" role="navigation" aria-label="Main"><i class="lens"></i>${names.map(n=>`<a href="#${n}" draggable="false">${icon(pages[n][0],23)}${glyph(solidNav[n],24)}<span>${pages[n][1]}</span>${n==='bills'?'<i class="bill-alert" hidden></i>':''}</a>`).join('')}</div>
+      <button type="button" class="plus" data-action="quick" aria-label="Quick add">${icon('Plus',27)}</button>`
+    slideAlong(dock.firstElementChild,names)
+  }
+  dock.style.setProperty('--at',Math.max(0,at))
+  dock.classList.toggle('nowhere',at<0)
+  dock.querySelectorAll('a').forEach((a,i)=>i===at?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))
+  dock.querySelector('.bill-alert').hidden=!outstanding(now).length
+}
+function slideAlong(bar,names) {
+  const lens=bar.querySelector('.lens'),links=[...bar.querySelectorAll('a')]
+  let start=null,near=-1,slid=false
+  bar.addEventListener('pointerdown',e=>{if(!e.button){start=e.clientX;slid=false;near=-1}})
+  bar.addEventListener('pointermove',e=>{
+    if(start===null||!slid&&Math.abs(e.clientX-start)<9)return
+    if(!slid){slid=true;bar.classList.add('sliding');try{bar.setPointerCapture(e.pointerId)}catch{}}
+    const r=bar.getBoundingClientRect(),wide=(r.width-10)/names.length
+    let x=(e.clientX-r.left-5)/wide-.5
+    // It gives a little at each end, then holds.
+    const end=names.length-1
+    x=x<0?Math.max(-.16,x*.2):x>end?Math.min(end+.16,end+(x-end)*.2):x
+    lens.style.transform=`translateX(${x*100}%) scale(1.06,1.1)`
+    const spot=Math.max(0,Math.min(end,Math.round(x)))
+    if(spot!==near){near=spot;links.forEach((a,i)=>a.classList.toggle('near',i===spot));buzz(4);snd('notch',spot*3)}
+  })
+  const stop=e=>{
+    if(start===null)return
+    start=null
+    if(!slid)return
+    bar.classList.remove('sliding');lens.style.transform='';links.forEach(a=>a.classList.remove('near'))
+    if(e.type==='pointerup'&&near>=0)location.hash=names[near]
+  }
+  bar.addEventListener('pointerup',stop);bar.addEventListener('pointercancel',stop)
+  bar.addEventListener('click',e=>{if(slid){e.preventDefault();slid=false}})
+}
+
+// ---- Swipe a bill or a habit. Right settles it, left is the other thing.
+let swipe=null,swallow=false
+document.addEventListener('pointerdown',e=>{
+  const el=e.target.closest?.('.swipe')
+  swallow=false
+  swipe=el&&!e.button?{el,row:el.firstElementChild,x:e.clientX,y:e.clientY,on:false,ready:false,side:''}:null
+})
+document.addEventListener('pointermove',e=>{
+  const s=swipe
+  if(!s)return
+  const dx=e.clientX-s.x,dy=e.clientY-s.y
+  if(!s.on) {
+    if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx)){swipe=null;return}
+    if(Math.abs(dx)<10)return
+    s.on=true;s.el.classList.add('moving')
+    try{s.el.setPointerCapture(e.pointerId)}catch{}
+  }
+  const side=dx>0?'right':'left',action=s.el.dataset[side]
+  if(side!==s.side) {
+    s.side=side;s.ready=false;s.el.querySelector('.under')?.remove()
+    if(action)s.el.insertAdjacentHTML('beforeend',`<div class="under ${side}" aria-hidden="true">${icon(side==='right'?(/Undo|Not/.test(s.el.dataset.rlabel)?'RotateCcw':s.el.dataset.rlabel==='Add'?'Plus':'Check'):s.el.dataset.llabel==='Day off'?'Moon':'Pencil',20)}<span>${esc(s.el.dataset[side==='right'?'rlabel':'llabel'])}</span></div>`)
+  }
+  // Nothing on this side? It leans and comes back.
+  const far=Math.abs(dx),x=!action?far*.16:far<110?far:110+(far-110)*.35
+  s.row.style.transform=`translateX(${Math.sign(dx)*x}px)`
+  const ready=!!action&&far>86
+  if(ready!==s.ready){s.ready=ready;s.el.querySelector('.under')?.classList.toggle('ready',ready);buzz(ready?10:4);if(ready)snd('key')}
+})
+const endSwipe=e=>{
+  const s=swipe;swipe=null
+  if(!s?.on)return
+  swallow=true;setTimeout(()=>swallow=false,350)
+  const from=s.row.style.transform,go=s.ready&&e.type==='pointerup'
+  s.row.style.transform=''
+  s.el.classList.remove('moving')
+  const back=s.row.animate([{transform:from},{transform:'none'}],{duration:calm()?0:go?170:300,easing:'cubic-bezier(.2,1.25,.4,1)'})
+  back.onfinish=()=>s.el.querySelector('.under')?.remove()
+  if(go)act(s.el.dataset[s.side])
+}
+document.addEventListener('pointerup',endSwipe)
+document.addEventListener('pointercancel',endSwipe)
+document.addEventListener('click',e=>{if(swallow){swallow=false;e.preventDefault();e.stopPropagation()}},true)
+
+// Hold the dots to see the number. Let go and it's covered again.
+document.addEventListener('pointerdown',e=>{
+  if(!e.target.closest?.('.peekable')||!masked())return
+  e.preventDefault()
+  const cover=()=>{clearTimeout(wait);removeEventListener('pointerup',cover);removeEventListener('pointercancel',cover);if(peek){peek=false;render()}}
+  const wait=setTimeout(()=>{peek=true;buzz(8);render()},180)
+  addEventListener('pointerup',cover);addEventListener('pointercancel',cover)
+})
+
+// ---- Skip it, bank it
+function skipCard() {
+  const banked=data.entries.filter(e=>e.skip),list=data.skips||[]
+  return `<section class="card pad skips"><div class="row"><h2>Skip it, bank it</h2>${btn('skiplist','Change what you skip','Change','textlink')}</div>
+    <p class="subtle">Didn’t buy it? Move the money across, then tap.</p>
+    <div class="skipkeys">${list.map(k=>btn('bank|'+k.id,`Skipped ${k.title}, ${money(k.amount)}`,`${tile(k.icon,20)}<b>${esc(k.title)}</b><small>${money(k.amount)}</small>`,'key')).join('')}${list.length%3||!list.length?btn('skipitem','Add something you skip',`<span class="tile">${icon('Plus',20)}</span><b>Add</b><small>Your own</small>`,'key hollow'):''}</div>
+    ${banked.length?`<p class="banked">${glyph('Coins',19)}<span><b>${money(sum(banked))}</b> banked from ${plural(banked.length,'thing')} you didn’t buy</span></p>`:''}</section>`
+}
+function bank(id) {
+  const k=data.skips.find(k=>k.id===id)
+  buzz(12);snd('coin')
+  change(d=>d.entries.push({id:key(),date:now,amount:k.amount,note:'Skipped '+k.title.toLowerCase(),ref:'',skip:true}),money(k.amount)+' banked. '+['Good call.','Future you says thanks.','That’s a step up the ridge.','Nicely done.'][data.entries.length%4])
+}
+function skipList() {
+  modal('Things you skip',`<div class="menu">${(data.skips||[]).map(k=>choice('skipitem|'+k.id,k.icon,k.title,money(k.amount))).join('')}</div>${(data.skips||[]).length<12?addBtn('skipitem','Add another','button solid wide'):''}`)
+}
+function skipItem(id) {
+  const k=data.skips?.find(k=>k.id===id)||{title:'',amount:'',icon:'Coffee'}
+  modal(id?'Edit '+k.title:'Something you skip',
+    pair(input('title','What is it?',k.title,'required maxlength="24" placeholder="e.g. Coffee"'),cash('amount','Usually costs',k.amount,.01))+
+    `<fieldset class="iconset"><legend>Icon</legend><div class="icons">${skipIcons.map(n=>`<label class="${tone(n)}"><input type="radio" name="icon" value="${n}" aria-label="${n}" ${n===k.icon?'checked':''}><span>${glyph(n,21)}</span></label>`).join('')}</div></fieldset>`+
+    (id?btn('skipgone|'+id,'Remove',icon('Trash2',17)+'Remove','textlink red delete'):''),'Save',v=>{
+      if(!v.title.trim())return error('Give it a name.')
+      const obj={id:id||key(),title:v.title.trim(),amount:moneyVal(v.amount),icon:v.icon}
+      change(d=>{const i=(d.skips??=[]).findIndex(x=>x.id===obj.id);i<0?d.skips.push(obj):d.skips[i]=obj},obj.title+' saved')
+    })
+}
+
+// ---- The amount pad
+function pad({amount=0,withdraw=false,ref,note=''}={}) {
+  if(!data.setup)return setup()
+  const unpaid=payments(data,add(now,-60),'2199-12-31'), due=unpaid.find(p=>p.day===now)
+  ref??=withdraw?'':due&&(!amount||amount===due.amount)?due.ref:''
+  const planned=unpaid.find(o=>o.ref===ref), plan=planned||unpaid.find(o=>o.day>=now)
+  amount||=planned?.amount||0
+  const choices={'':'An extra deposit'}
+  for(const o of unpaid.slice(0,200))choices[o.ref]=date(o.day,o.day.slice(0,4)===now.slice(0,4)?'short':'full')+', '+money(o.amount)+' planned'
+  let typed=amount?units(amount):''
+  const quick=withdraw?[1000,2000,5000]:[500,1000,5000]
+  modal(withdraw?'Take money out':'Put money in',
+    `<input name="amount" class="bigsum" inputmode="none" autocomplete="off" aria-label="Amount" value="">
+    <div class="chips">${!withdraw&&plan?btn('','Planned amount',money(plan.amount)+' planned','chip','data-set="'+plan.amount+'"'):''}${quick.map(n=>btn('','Add '+sym()+n/100,'+'+sym()+n/100,'chip',`data-plus="${n}"`)).join('')}</div>
+    <div class="keypad">${['1','2','3','4','5','6','7','8','9','.','0','back'].map(k=>btn('',k==='back'?'Delete. Hold to clear':k==='.'?'Point':k,k==='back'?icon('Delete',25):k==='.'?'·':k,'padkey',`data-k="${k}"`)).join('')}</div>
+    ${withdraw?'':select('ref','Counts as',choices,ref)}
+    <details class="more"><summary>${icon('CalendarDays',16)}<span id="pad-when">Today</span>${icon('ChevronDown',16)}</summary>${pair(dateBox('date','Date',now,`required max="${now}"`),input('note','Note',note,'maxlength="100" placeholder="Optional"'))}
+    ${planned?btn('skip|'+planned.ref,'Skip this deposit','Skip this deposit instead','textlink gold delete'):''}</details>
+    ${withdraw?helper(money(balance(data))+' saved right now'):''}`,
+    'Save',v=>{
+      const n=Math.round(Number(typed)*100)
+      if(!(n>0))return error('Put in an amount first.')
+      if(withdraw&&n>balance(data))return error('You have '+money(balance(data))+' saved.')
+      snd(withdraw?'untick':'coin');buzz(14)
+      saveItem('entries',{id:key(),amount:n*(withdraw?-1:1),date:v.date,note:v.note.trim(),ref:v.ref||''},money(n)+(withdraw?' taken out':' saved'))
+    })
+  const form=sheet.querySelector('form'),field=form.elements.amount,submit=form.querySelector('.submit')
+  const show=pop=>{
+    const [whole,part]=typed.split('.')
+    field.value=sym()+(whole?Number(whole).toLocaleString('en-GB'):'0')+(part===undefined?'':'.'+part)
+    field.classList.toggle('zero',!Number(typed));field.classList.toggle('long',field.value.length>9)
+    submit.textContent=(withdraw?'Take out ':'Save ')+(Number(typed)?sym()+Number(typed).toLocaleString('en-GB',{minimumFractionDigits:part?2:0,maximumFractionDigits:2}):'')
+    submit.disabled=!Number(typed)
+    sheet.querySelector('.err').textContent=''
+    if(pop&&!calm())field.animate([{transform:'scale(1)'},{transform:`scale(${pop==='back'?.97:1.045})`},{transform:'scale(1)'}],{duration:150,easing:'ease-out'})
+  }
+  const press=k=>{
+    if(k==='back')typed=typed.slice(0,-1)
+    else if(k==='.'){if(!typed.includes('.'))typed=(typed||'0')+'.'}
+    else {
+      const next=(typed==='0'?'':typed)+k,[w,d]=next.split('.')
+      if(w.length>7||d?.length>2){buzz([6,40,6]);if(!calm())field.animate([{transform:'translateX(-5px)'},{transform:'translateX(5px)'},{transform:'none'}],{duration:130});return}
+      typed=next
+    }
+    buzz(5);snd('key');show(k)
+  }
+  for(const b of sheet.querySelectorAll('.padkey')) {
+    let timer
+    b.onpointerdown=e=>{if(e.button)return;e.preventDefault();press(b.dataset.k);if(b.dataset.k==='back')timer=setTimeout(()=>{typed='';show('back')},480)}
+    b.onpointerup=b.onpointerleave=b.onpointercancel=()=>clearTimeout(timer)
+    b.onclick=e=>{if(!e.detail)press(b.dataset.k)}
+    b.oncontextmenu=e=>e.preventDefault()
+  }
+  for(const c of sheet.querySelectorAll('.chip'))c.onclick=()=>{
+    typed=units(c.dataset.set?Number(c.dataset.set):Math.round(Number(typed||0)*100)+Number(c.dataset.plus))
+    if(c.dataset.set&&form.elements.ref&&!form.elements.ref.value)form.elements.ref.value=plan.ref
+    buzz(6);snd('notch',c.dataset.set?8:Number(c.dataset.plus)/500);show('chip')
+  }
+  field.oninput=()=>{typed=field.value.replace(/[^\d.]/g,'').replace(/^(\d{0,7})\d*(\.\d{0,2})?.*$/,'$1$2');show()}
+  // A real keyboard works too, wherever the focus is.
+  form.onkeydown=e=>{
+    if(e.target.matches('input:not(.bigsum),select')||e.metaKey||e.ctrlKey)return
+    if(/^[\d.]$/.test(e.key)){e.preventDefault();press(e.key)}
+    else if(e.key==='Backspace'){e.preventDefault();press('back')}
+  }
+  if(form.elements.ref)form.elements.ref.onchange=()=>{const o=unpaid.find(p=>p.ref===form.elements.ref.value);if(o&&!Number(typed)){typed=units(o.amount)}show('chip')}
+  form.elements.date.onchange=()=>{$('#pad-when').textContent=form.elements.date.value===now?'Today':date(form.elements.date.value,'short')}
+  show()
+}
+
+// ---- Quick add. Type it, say it into the keyboard, or pick one.
+const solidNav={overview:'Peaks',savings:'Wallet',bills:'ReceiptText',habits:'CircleCheckBig',goals:'FlagPeak'}
+const examples=()=>['saved 50 from selling my bike','gym done','netflix 10.99 monthly on the 12th','skipped coffee','paid rent','run mon wed fri','goal read 12 books by december','drank 3 glasses']
+function hear(text) {
+  return understand(text,{now,habits:data.habits,due:outstanding(add(now,31)),skips:data.skips||[]})
+}
+function planFor(u) {
+  return payments(data,add(now,-10),add(now,10)).find(o=>o.amount===u.amount&&Math.abs(diff(o.day,u.date))<=3)
+}
+function describe(u) {
+  const when=u.date&&u.date!==now?date(u.date,'short'):'Today', cost=u.amount?sym()+(u.amount/100).toLocaleString('en-GB',{minimumFractionDigits:u.amount%100?2:0}):''
+  switch(u.kind) {
+    case 'deposit':return ['Coins','Save '+cost,[u.note,when,planFor(u)?'counts as your planned deposit':''].filter(Boolean).join(', ')]
+    case 'withdraw':return ['CircleMinus','Take out '+cost,[u.note,when].filter(Boolean).join(', ')]
+    case 'skip':return [data.skips?.find(k=>k.title.toLowerCase()===u.title.toLowerCase())?.icon||'Hand',`Skipped ${u.title.toLowerCase()}, bank ${cost}`,when]
+    case 'paid':return [billIcon(item('bills',u.bill)),u.title+' paid',cost+', '+when.toLowerCase()]
+    case 'done':{const h=item('habits',u.id);return [h.icon,h.title,u.by?`Add ${number(u.by)} ${h.unit||''}, ${when.toLowerCase()}`:'Done '+when.toLowerCase()]}
+    case 'habit':return ['CircleCheckBig','New habit: '+u.title,daysText({days:u.days})+(u.count?`, ${number(u.count)} ${u.unit}`:'')]
+    case 'goal':return ['FlagPeak','New goal: '+u.title,[u.target>1?number(u.target)+' '+u.unit:'',u.due?'by '+date(u.due):''].filter(Boolean).join(' ')||'No deadline']
+    case 'bill':return [billIcon({title:u.title,category:guessCategory(u.title)||'Other'}),`${u.title}, ${cost}`,billCycles[u.freq]+(u.dated?', from ':', starting ')+date(u.start,'short')]
+  }
+}
+function carryOut(u) {
+  if(['deposit','withdraw','skip'].includes(u.kind)&&!data.setup)return setup()
+  const [,title]=describe(u)
+  if(u.kind==='deposit'){snd('coin');return saveItem('entries',{id:key(),amount:u.amount,date:u.date,note:u.note,ref:planFor(u)?.ref||''},money(u.amount)+' saved')}
+  if(u.kind==='withdraw')return saveItem('entries',{id:key(),amount:-u.amount,date:u.date,note:u.note,ref:''},money(u.amount)+' taken out')
+  if(u.kind==='skip'){snd('coin');return saveItem('entries',{id:key(),amount:u.amount,date:u.date,note:'Skipped '+u.title.toLowerCase(),ref:'',skip:true},money(u.amount)+' banked')}
+  if(u.kind==='paid'){snd('tick');return change(d=>markBill(d.bills.find(b=>b.id===u.bill),u.due,u.date,u.amount),title)}
+  if(u.kind==='done') {
+    const h=item('habits',u.id)
+    if(u.date<h.start)return error(h.title+' starts on '+date(h.start)+'.')
+    snd('tick')
+    return change(d=>{
+      const t=d.habits.find(x=>x.id===u.id)
+      if(t.count)bump(t,u.date,u.by||t.count-countOn(t,u.date))
+      else if(!t.done.includes(u.date))t.done.push(u.date)
+    },h.title+(u.by?' updated':' done'))
+  }
+  if(u.kind==='habit')return saveItem('habits',{id:key(),title:u.title,icon:'Star',days:u.days,start:now,done:[],off:[],...(u.count?{count:u.count,unit:u.unit,log:{}}:{})},u.title+' added')
+  if(u.kind==='goal')return saveItem('goals',{id:key(),title:u.title,icon:'Flag',kind:'manual',target:u.target,unit:u.unit,value:0,habit:'',due:u.due},u.title+' added')
+  return saveItem('bills',{id:key(),title:u.title,category:guessCategory(u.title)||'Other',start:u.start,end:'',freq:u.freq,autopay:false,currency:data.currency,paid:[],note:'',amount:u.amount},u.title+' added')
+}
+function quickAdd() {
+  const first={savings:'deposit',bills:'bill',habits:'habit',goals:'goal'}[page()]
+  const keys=[['deposit',data.setup?'entry':'setup','Coins','Deposit'],['bill','bill','ReceiptText','Bill'],['habit','habit','CircleCheckBig','Habit'],['goal','goal','FlagPeak','Goal'],
+    ['pot',data.setup?'pot':'setup','Jar','Pot'],['out',data.setup?'withdraw':'setup','CircleMinus','Withdraw']].sort((a,b)=>(b[0]===first)-(a[0]===first))
+  modal('What happened?',`<div class="sayit">${icon('Sparkles',20)}<input name="say" enterkeyhint="done" autocapitalize="off" autocomplete="off" maxlength="140" aria-label="Type what happened" placeholder="saved 50 from selling my bike"></div>
+    <div id="heard" aria-live="polite"></div>
+    <div class="bigkeys">${keys.map(([k,a,i,t])=>btn(a,'New '+t.toLowerCase(),tile(i,23,k===first)+`<b>${t}</b>`,'key')).join('')}</div>`,'',()=>{
+      const u=hear(field.value)
+      if(u)carryOut(u)
+      else if(field.value.trim())error('I didn’t catch that. Try “saved 50” or “rent 780 monthly on the 1st”.')
+    })
+  const field=sheet.querySelector('[name=say]')
+  field.oninput=()=>{
+    const u=hear(field.value),box=$('#heard'),d=u&&describe(u),already=!!box.querySelector('.heard')
+    sheet.querySelector('.err').textContent=''
+    sheet.querySelector('.bigkeys').classList.toggle('quiet',!!u)
+    box.innerHTML=u?`<button type="submit" class="heard${already?' still':''}">${tile(d[0],22,true)}<span class="grow"><b>${esc(d[1])}</b><small>${esc(d[2])}</small></span><span class="go">${icon('Check',20)}</span></button>`:
+      field.value.trim().length>3?'<p class="hint">Keep going. An amount, a name or a day helps.</p>':''
+  }
+  // The example changes while the box waits, so people see what it understands.
+  const list=examples();let n=0
+  const turn=setInterval(()=>{if(!field.isConnected)return clearInterval(turn);if(!field.value&&document.activeElement!==field)field.placeholder=list[n=(n+1)%list.length]},2600)
+}
+
+// ---- Patches
+const mine=()=>data.patches||{}
+function wall(limit=99) {
+  const got=mine(),list=patches.slice().sort((a,b)=>(!!got[b.id]-!!got[a.id])||(got[a.id]&&got[b.id]?got[b.id].localeCompare(got[a.id]):0))
+  return `<div class="wall">${list.slice(0,limit).map(p=>btn('patch|'+p.id,p.name+(got[p.id]?', earned '+date(got[p.id]):', not earned yet'),patch(p.id,76,!!got[p.id])+`<small>${p.name}</small>`,got[p.id]?'':'todo')).join('')}</div>`
+}
+function patchSheet(id,fresh=false) {
+  const p=patches.find(p=>p.id===id),on=mine()[id]
+  if(!on) {
+    const s=standing(data,now)[id],need=p.need||1,have=Math.min(need,s.have)
+    return modal(p.name,`<div class="patch-stage">${patch(id,170,false)}</div><div class="patch-words"><h3>${esc(p.how)}</h3>${need>1?`${bar(percent(have,need))}<p class="subtle">${have} of ${need}${p.unit==='%'?'%':' '+p.unit}</p>`:'<p class="subtle">This space is yours when you do.</p>'}</div>`)
+  }
+  modal(fresh?'New patch':p.name,`<div class="patch-stage ${fresh?'sewn':''}"><div class="turner" tabindex="0" role="button" aria-label="Turn the patch over"><div class="face">${patch(id,210)}${shine(id)}</div><div class="face back">${patch(id,210)}<div class="label"><b>${esc(data.name||'Yours')}</b><span>${date(on)}</span><small>${esc(p.how)}</small></div></div></div></div>
+    <div class="patch-words">${fresh?`<h3>${p.name}</h3>`:''}<p>${p.say}</p><p class="subtle">Give it a flick. ${data.name?'Your name is':'The date is'} on the back.</p></div>
+    ${btn('sharepatch|'+id,'Share this patch',icon('Share',18)+'Share','button ghost wide')}`)
+  turnable(sheet.querySelector('.turner'))
+}
+// Cloth turns with the finger, keeps its speed when flicked, and lands on a face.
+function turnable(el) {
+  let a=0,v=0,tilt=0,goal=0,held=null,raf=0,last=0
+  // One flat piece that swaps sides as it passes edge-on. Safari can lose layers
+  // that rely on hidden backs, so nothing here does.
+  const draw=()=>{el.style.transform=`perspective(760px) rotateX(${tilt}deg) rotateY(${a}deg)`;el.classList.toggle('over',Math.cos(a*Math.PI/180)<0);el.style.setProperty('--shine',(((a%360)+540)%360-180+tilt)*2.6+'px')}
+  const loop=t=>{
+    if(!el.isConnected)return
+    let dt=Math.min(.04,Math.max(0,(t-last)/1000));last=t
+    for(;dt>0;dt-=.004){v+=((goal-a)*70-10*v)*.004;a+=v*.004;tilt*=.975}
+    draw()
+    if(Math.abs(goal-a)<.1&&Math.abs(v)<1&&Math.abs(tilt)<.1){a=goal;tilt=0;draw();raf=0;return}
+    raf=requestAnimationFrame(loop)
+  }
+  const settle=()=>{if(calm()){a=goal;tilt=0;draw();return}last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}
+  el.onpointerdown=e=>{cancelAnimationFrame(raf);held={x:e.clientX,y:e.clientY,a,t:e.timeStamp,moved:false};v=0;try{el.setPointerCapture(e.pointerId)}catch{}}
+  el.onpointermove=e=>{
+    if(!held)return
+    const dx=e.clientX-held.x,dy=e.clientY-held.y
+    if(Math.abs(dx)+Math.abs(dy)>6)held.moved=true
+    const next=held.a+dx*.62
+    v=(next-a)/Math.max(.008,(e.timeStamp-held.t)/1000);held.t=e.timeStamp;a=next
+    tilt=Math.max(-18,Math.min(18,-dy*.16));draw()
+  }
+  el.onpointerup=el.onpointercancel=e=>{
+    if(!held)return
+    if(e.timeStamp-held.t>90)v=0
+    const far=Math.round((held.moved?a+Math.max(-420,Math.min(420,v*.28)):a+180)/180)*180
+    held=null;goal=far;buzz(6);snd('slide');settle()
+  }
+  el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();goal+=180;settle()}}
+  draw()
+}
+function reveal(ids) {
+  if(sheet.open||!ids.length)return
+  if(ids.length>2)return modal(ids.length+' new patches',`<p>You’d already earned these. They’re yours.</p><div class="wall">${ids.map(id=>btn('patch|'+id,patches.find(p=>p.id===id).name,patch(id,84)+`<small>${patches.find(p=>p.id===id).name}</small>`,'')).join('')}</div>${btn('close','Lovely','Lovely','button solid wide')}`)
+  snd('done');buzz([10,50,16]);patchSheet(ids[0],true)
+}
+
+// ---- Share cards. See-through pictures, with no amounts on them.
+async function toPng(canvas){return new Promise(r=>canvas.toBlob(r,'image/png'))}
+async function shareSheet(title,name,paint) {
+  await document.fonts.load('700 40px DM')
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=1080
+  await paint(canvas.getContext('2d'),1080)
+  modal(title,`<div class="photo"></div>${helper('See-through, so it sits on your own photo. No amounts on it.')}${btn('','Share',icon('Share',18)+'Share','button solid wide','id="send-card"')}`)
+  sheet.querySelector('.photo').append(canvas)
+  $('#send-card').onclick=async()=>{if(await saveFile(name,await toPng(canvas),'image/png'))toast('Ready to share')}
+}
+function shareClimb() {
+  const g=data.goals.find(g=>g.kind==='savings')
+  shareSheet('Share your climb','Summit climb.png',(c,size)=>paintClimb(c,size,{part:Math.min(1,balance(data)/g.target),camps:[.25,.5,.75],name:'Summit'}))
+}
+function sharePatch(id) {
+  const p=patches.find(p=>p.id===id),on=mine()[id]
+  shareSheet('Share '+p.name,'Summit '+p.name+'.png',async(c,size)=>{
+    const img=new Image()
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(patch(id,700).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" '))
+    await img.decode()
+    c.shadowColor='rgba(0,0,0,.45)';c.shadowBlur=40;c.shadowOffsetY=14;c.drawImage(img,170,30,740,740)
+    // A woven label underneath carries the words, whatever photo is behind it.
+    c.fillStyle='#f1ead8';c.beginPath();c.roundRect(240,792,600,232,10);c.fill()
+    c.shadowColor='transparent';c.setLineDash([13,9]);c.lineWidth=4;c.strokeStyle='#b9ae93';c.beginPath();c.roundRect(254,806,572,204,6);c.stroke();c.setLineDash([])
+    c.textAlign='center';c.fillStyle='#17302f';c.font='700 70px DM, sans-serif';c.letterSpacing='-3px';c.fillText(p.name,540,884)
+    c.font='400 37px DM, sans-serif';c.letterSpacing='-1px';c.fillStyle='#45595a';c.fillText([data.name,date(on)].filter(Boolean).join(', '),540,934)
+    c.font='700 34px DM, sans-serif';c.fillStyle='#1f7d60';c.fillText('Summit',540,984)
+  })
+}
+
+// ---- Settings, as a place rather than a list
+const row=(action,i,title,sub)=>btn(action,title,tile(i,20)+`<span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${icon('ChevronRight',17)}`,'setrow')
+const flip=(name,i,title,sub,on)=>`<label class="setrow">${tile(i,20,on)}<span class="grow"><b>${title}</b><small>${sub}</small></span><input type="checkbox" switch class="switch" data-flip="${name}" ${on?'checked':''}></label>`
+function basecampView() {
+  const begun=[...data.habits.flatMap(h=>h.done),...data.entries.map(e=>e.date),...data.habits.map(h=>h.start)].sort()[0]||now
+  const got=Object.keys(mine()).length, days=perfectDays(data,'',now).length, age=meta.backup?diff(now,meta.backup):null
+  const fresh=age===null?0:Math.max(6,Math.round(100-age*100/60))
+  const group=(title,body)=>`<section class="setgroup"><h2>${title}</h2><div class="card">${body}</div></section>`
+  return `<section class="card campcard"><div class="who"><span class="bigavatar">${data.name?esc([...data.name][0].toUpperCase()):glyph('UserRound',30)}</span><div><h2>${data.name?esc(data.name):'Your base camp'}</h2><p>Climbing since ${date(begun)}</p></div></div>
+      <div class="facts"><div><b>${number(data.habits.reduce((n,h)=>n+h.done.length,0))}</b><small>Check-ins</small></div><div><b>${days}</b><small>Perfect days</small></div><div><b>${got}<i>/${patches.length}</i></b><small>Patches</small></div></div></section>
+    <section class="card pad wallcard"><div class="row"><h2>Patches</h2>${data.goals.some(g=>g.kind==='savings')&&data.setup?btn('shareclimb','Share your climb',icon('Share',16)+'Share your climb','textlink'):''}</div>${wall()}</section>
+    <div class="setgroups">
+    ${group('You',row('profile','UserRound','Name and currency',(data.name||'No name yet')+', '+data.currency)+
+      row('income','Banknote','Payday',data.income?money(data.income.amount)+' '+data.income.freq:'See what’s left after bills')+
+      row('skiplist','Hand','Things you skip',(data.skips||[]).map(k=>k.title).join(', ')||'Coffee, takeaways, taxis'))}
+    ${group('Feel',flip('sound','SpeakerHigh','Sounds','A tap, a coin, and a tune at each camp',meta.sound===true)+
+      flip('touch','Fingerprint','Touch feedback','Small taps, where your phone allows it',meta.touch!==false)+
+      flip('calm','Waves','Calmer motion','Less movement everywhere',!!meta.calm)+
+      `<label class="setrow">${tile('Door',20)}<span class="grow"><b>Open on</b><small>The first screen you see</small></span><select data-open aria-label="Open on">${Object.entries(pages).map(([k,[,n]])=>`<option value="${k}" ${(meta.open||'overview')===k?'selected':''}>${n}</option>`).join('')}</select></label>`)}
+    ${group('Privacy',flip('hidden','EyeOff','Hide amounts','Hold the dots to peek',data.hidden)+
+      flip('cover','ShieldCheck','Cover amounts at the start','Each time Summit opens, until you tap the eye',!!meta.cover)+
+      row('reminders','Bell','Reminders','Bills, deposits and habits in your calendar'))}
+    ${group('Your data',`<div class="setrow health"><span class="ring ${age===null||age>30?'gold':'mint'}" style="--size:44px;--progress:${fresh*3.6}deg">${glyph('ShieldCheck',17)}</span><span class="grow"><b>${age===null?'Not backed up yet':age===0?'Backed up today':'Backed up '+plural(age,'day')+' ago'}</b><small>It all lives on this device, so keep a copy</small></span>${btn('backup','Back up now','Back up','button light')}</div>`+
+      row('backups','Upload','Restore','From a file, or the last daily copy')+
+      row('csv','Table','Export a spreadsheet','Deposits, bills and habits, for Excel or Numbers'))}
+    ${group('Summit',row('whatsnew','Sparkles','What’s new','The new bits, in one place')+row('install','Smartphone','Add to Home Screen','Open it like any other app')+row('checkupdate','Refresh','Check for updates',`Version ${VERSION}, build ${BUILD}`))}
+    </div>`
+}
+function whatsNew() {
+  remember({seen:VERSION})
+  const list=[['Hand','Pull to save','On Savings, hold the light and pull it up the ridge.'],['Sparkles','Just type it','Tap + and write “saved 50” or “gym done”.'],['Burger','Skip it, bank it','One tap for the coffee you didn’t buy.'],
+    ['Trophy','Patches','Fourteen to earn. Flick one over to see the back.'],['Star','Stars you earned','Each perfect day lights one above your mountain.'],['Sun','A real sky','Dawn, day, dusk and night, with tonight’s actual moon.'],
+    ['ReceiptText','Swipe','Right to tick or pay. Left for a day off or details.'],['Compass','Slide the bar','Run your thumb along the bottom to switch screens.'],['EyeOff','Hold to peek','Hide amounts, then hold the dots to see one.'],
+    ['SpeakerHigh','Sounds','Off until you turn them on in Settings.'],['Share','Share cards','See-through, for your own photos. No amounts.']]
+  modal('What’s new in Summit 3',`<div class="news">${list.map(([i,t,x])=>`<div>${tile(i,20,true)}<p><b>${t}</b>${x}</p></div>`).join('')}</div>${btn('close','Let’s go','Let’s go','button solid wide')}`)
+}
 
 // Modal forms are rebuilt from committed data. Dismissing one never saves a draft.
 const input=(name,label,value='',attr='')=>`<label class="field">${esc(label)}<input name="${name}" value="${esc(value)}" ${attr}></label>`
@@ -788,17 +1224,6 @@ function modal(title,body,submit='',onSave=null) {
 }
 function choice(action,i,title,sub='') {
   return btn(action,title,tile(i)+`<span class="grow"><b>${esc(title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</span>${icon('ChevronRight',17)}`,'list-item')
-}
-function settings() {
-  modal('Settings',`<div class="menu">
-    ${choice('profile','UserRound','Profile and currency', (data.name||'Set your name')+', '+data.currency)}
-    ${choice('income','Banknote','Payday',data.income?money(data.income.amount)+' '+data.income.freq:'See what’s left after bills')}
-    ${choice('reminders','Bell','Reminders','Bills, deposits and habits in your calendar')}
-    ${choice('opening','Wallet','Opening balance',money(data.opening))}
-    ${choice('backups','ShieldCheck','Backup and restore',meta.backup?'Last backup '+date(meta.backup):'Not backed up yet')}
-    ${choice('install','Smartphone','Add to Home Screen','Open it like any other app')}
-    </div>
-    <p class="hint version">Summit ${VERSION}, build ${BUILD}</p>`)
 }
 function backups() {
   let copy=''
@@ -953,7 +1378,7 @@ function breakdown(missed=false){
 }
 
 function iconPicker(selected) {
-  const one=name=>`<label class="${tone(name)}"><input type="radio" name="icon" value="${name}" aria-label="${name.replace(/([a-z])([A-Z0-9])/g,'$1 $2')}" ${name===selected?'checked':''}><span>${icon(name,21)}</span></label>`
+  const one=name=>`<label class="${tone(name)}"><input type="radio" name="icon" value="${name}" aria-label="${name.replace(/([a-z])([A-Z0-9])/g,'$1 $2')}" ${name===selected?'checked':''}><span>${glyph(name,21)}</span></label>`
   const first=iconList.slice(0,16)
   if(!first.includes(selected))first[15]=selected
   return `<fieldset class="iconset"><legend>Icon</legend><div class="icons">${first.map(one).join('')}</div>
@@ -1192,29 +1617,46 @@ function toggle(id) {
     else h.done.push(day)
   },perfect?'Every habit done. Nice one.':checked&&current.count?current.title+' set back to 0':'',{quiet:perfect})
   if(!saved)return
-  buzz(finishes?12:6)
+  buzz(finishes?12:6);snd(perfect?'done':checked?'untick':finishes?'tick':'notch',countOn(item('habits',id),day)%12)
   if(perfect)celebrate()
   const control=document.querySelector(`#app [data-action="tick|${id}"]`)
   control?.querySelector(finishes?'.check':'.tally')?.classList.add('pop')
 }
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]')
-  if(!el)return
-  const [a,id,other]=el.dataset.action.split('|')
+  if(!el||!el.dataset.action)return
+  if(el.matches('.button,.key,.plus,.iconbtn,.seg,.pick,.avatar,.setrow,.segments button')){snd('key');buzz(4)}
+  act(el.dataset.action)
+})
+// Switches save the moment they're flipped.
+document.addEventListener('change',e=>{
+  const name=e.target.dataset?.flip,on=e.target.checked
+  if(e.target.matches?.('[data-open]')){remember({open:e.target.value});return toast('Summit will open on '+pages[e.target.value][1])}
+  if(!name)return
+  buzz(8)
+  if(name==='hidden'){veil=false;return void change(d=>{d.hidden=on},'',{keep:true})}
+  remember({[name]:on})
+  e.target.closest('.setrow').querySelector('.tile').classList.toggle('lit',on)
+  if(name==='sound'&&on)snd('done')
+  if(name==='calm')document.documentElement.classList.toggle('calm',on)
+  if(name==='cover'&&on)toast('Amounts will start covered next time')
+})
+function act(action) {
+  const [a,id,other]=action.split('|')
   const actions={
     close:()=>sheet.close(), undo, backups, income:incomeEditor, reminders, costs:costsSheet, confirmauto:confirmAuto, safety:useSafety, update:applyUpdate,
-    noincome:()=>change(d=>{d.income=null},'Payday removed'), snooze:()=>{remember({snooze:add(now,14)});render()},
+    noincome:()=>change(d=>{d.income=null},'Payday removed'), snooze:()=>{remember({snooze:add(now,14)});render()}, seen:()=>{remember({seen:VERSION});render()},
     pot:()=>goalEditor('','pot'), newtarget:()=>goalEditor('','savings'), potmove:()=>potMove(id,Number(other)), applyextra:applyExtra,
     habitinfo:()=>habitInfo(id), rest:()=>change(d=>{const h=d.habits.find(h=>h.id===id);restDay(h,now,!resting(h,now))},resting(item('habits',id),now)?'Back on for today':'Off today. Your streak is safe.'),
     pause:()=>change(d=>setPaused(d.habits.find(h=>h.id===id),now,true),item('habits',id).title+' paused'),
     resume:()=>change(d=>setPaused(d.habits.find(h=>h.id===id),now,false),item('habits',id).title+' is back on'),
     pickweek:()=>{week=id;render()},
     jump:()=>{const t=$('#'+id+'-card');t?.scrollIntoView({block:'center',behavior:calm()?'auto':'smooth'})},
-    quick:()=>modal('Quick add',`<div class="menu">
-    ${choice(data.setup?'entry':'setup','Wallet',data.setup?'Log deposit':'Set up savings')}
-    ${data.setup?choice('withdraw','CircleMinus','Log withdrawal'):''}
-    ${choice('bill','ReceiptText','New bill')}${choice('habit','CircleCheckBig','New habit')+choice('goal','FlagPeak','New goal')+(data.setup?choice('pot','Jar','New savings pot')+choice('plan','CalendarDays','Deposit plan'):'')}</div>`),
-    settings,profile,setup,backup,restore:()=>$('#import').click(),
+    quick:quickAdd, bank:()=>bank(id), skiplist:skipList, skipitem:()=>skipItem(id), skipgone:()=>change(d=>{d.skips=d.skips.filter(k=>k.id!==id)},'Removed'),
+    patch:()=>patchSheet(id), sharepatch:()=>sharePatch(id), shareclimb:shareClimb, whatsnew:whatsNew, checkupdate:checkUpdate,
+    csv:async()=>{if(await saveFile('Summit-'+now+'.csv',spreadsheet(data),'text/csv'))toast('Spreadsheet saved')},
+    settings:()=>{location.hash=page()==='basecamp'?came||'overview':'basecamp'},
+    profile,setup,backup,restore:()=>$('#import').click(),
     install:()=>modal('Add to Home Screen',`<h3>iPhone or iPad</h3><p>Open Summit in Safari. In the Share menu choose Add to Home Screen, then Add. Open it from the new icon each day.</p>
       <h3>Android</h3><p>Open Summit in Chrome. Choose Add to Home screen from the menu.</p>
       ${helper('Your installed app may use separate storage. If you have started tracking here, export your backup first. Restore it inside the installed app.')}${choice('backup','Download','Export backup')}`),
@@ -1222,10 +1664,10 @@ document.addEventListener('click',e=>{
     billpaid:()=>billToggle(id,other),billmanage:manageBills,overdue,
     billmonth:()=>{billingMonth=Number(id)?addMonths(billingMonth,Number(id)):monthStart(now);billFilter='All';render()},
     billfilter:()=>{billFilter=id;render()},
-    mask:()=>change(d=>{d.hidden=!d.hidden},'',{keep:true}),horizon:setHorizon,
+    mask:()=>{if(masked()){veil=false;if(data.hidden)change(d=>{d.hidden=false},'',{keep:true});else render()}else change(d=>{d.hidden=true},'',{keep:true})},horizon:setHorizon,
     period:()=>{const b=sheet.querySelector('[name=end]');b.value=addMonths(now,Number(id));b.oninput()},
     opening:()=>modal('Opening balance',cash('amount','Starting balance',data.opening)+helper('This is the amount you had before your first logged transaction. Your existing entries are added to it.'),'Save balance',v=>change(d=>{d.opening=moneyVal(v.amount);d.setup=true},'Balance updated')),
-    entry:()=>logEntry(false,id),withdraw:()=>logEntry(true),transaction:()=>logEntry(false,'',id),
+    entry:()=>pad({ref:id||undefined}),withdraw:()=>pad({withdraw:true}),transaction:()=>logEntry(false,'',id),
     skip:()=>modal('Skip this payment?',helper('It will be left out of the forecast. You can undo this in Activity.'),'Skip payment',()=>saveItem('entries',{id:key(),date:now,amount:0,note:'',ref:id},'Payment skipped')),
     missed:()=>breakdown(true),breakdown:()=>breakdown(),activity:()=>modal('Activity',transactionRows(data.entries.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)))),
     plan:()=>planEditor(id),habit:()=>habitEditor(id),goal:()=>goalEditor(id),detail:()=>goalDetail(id),
@@ -1239,7 +1681,7 @@ document.addEventListener('click',e=>{
     filter:()=>{filter=id;render()}
   }
   actions[a]?.()
-})
+}
 sheet.addEventListener('click',e=>{
   if(e.target!==sheet)return
   const r=sheet.getBoundingClientRect()
@@ -1266,6 +1708,7 @@ sheet.addEventListener('pointerdown',e=>{
 })
 function refreshDay(){
   if(sheet.open)return
+  if(document.documentElement.dataset.sky!==skyAt(new Date().getHours()))render()
   const actual=today()
   if(actual!==now){
     if(billingMonth===monthStart(now))billingMonth=monthStart(actual)
@@ -1279,16 +1722,35 @@ window.addEventListener('storage',e=>{
   if(e.key!==STORE||!e.newValue||sheet.open)return
   try{const update=migrate(JSON.parse(e.newValue));if(validate(update,now)){data=update;raw=e.newValue;undoRaw=null;render()}}catch{}
 })
+document.documentElement.classList.toggle('calm',!!meta.calm)
+veil=!!meta.cover
+if(!location.hash&&Object.hasOwn(pages,meta.open||'')&&meta.open!=='overview')history.replaceState(null,'','#'+meta.open)
+// Anything already earned before patches existed is handed over on first open.
+let handed=[]
+if(!locked) {
+  const next=structuredClone(data);handed=award(next)
+  if(handed.length&&validate(next,now)){const had=raw;if(save(JSON.stringify(next)))data=next;else raw=had}
+}
+if(!data.habits.some(h=>h.done.length)&&!data.entries.length)remember({seen:VERSION})
 render()
+if(handed.length>1)setTimeout(()=>reveal(handed),900)
 // Shortcuts from the app icon, like ?do=entry.
 const wanted=new URLSearchParams(location.search).get('do')
 if(wanted){
   history.replaceState(null,'',location.pathname+location.hash)
-  ;({entry:()=>data.setup?logEntry():setup(),bill:()=>billEditor(''),backup:backups})[wanted]?.()
+  ;({entry:()=>pad(),bill:()=>billEditor(''),backup:backups})[wanted]?.()
 }
 // A saved copy opens instantly with no signal. New versions download quietly,
 // then wait for a tap so nothing changes under your thumb.
 let waiting=null, updating=false
+async function checkUpdate() {
+  toast('Checking')
+  try{
+    const reg=await navigator.serviceWorker.getRegistration()
+    await reg.update()
+    setTimeout(()=>{if($('#update').hidden)toast('You have the latest version')},1800)
+  }catch{toast('Couldn’t check. Try again with a signal.')}
+}
 function applyUpdate(){
   updating=true
   waiting?.postMessage('activate')

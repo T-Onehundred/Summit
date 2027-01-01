@@ -10,6 +10,7 @@ export const iconList = ['Dumbbell','Droplets','BookOpen','Footprints','PiggyBan
 // Clocks go backwards when you fly west. A check-in made on the 2nd in Perth is
 // still the 1st in London, so saved dates may run up to two days ahead.
 export const SLACK = 2
+export const skipIcons = ['Coffee','Burger','Taxi','Wine','Shirt','Bag','Popcorn','Gamepad2','Car','Music','ShoppingCart','Gift']
 export function today(now = new Date()) {
   return iso(new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())))
 }
@@ -168,10 +169,11 @@ export function validate(data,today) {
   const money=n=>Number.isSafeInteger(n)&&Math.abs(n)<=1e13
   const group=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(i=>i && id(i.id))&&new Set(a.map(i=>i.id)).size===a.length
   try {
-    if(data.version!==1 || !validBills(data.bills,now) || !validIncome(data.income) || !str(data.name,32) || !Object.hasOwn(currencies,data.currency) ||
+    if(data.version!==1 || !validBills(data.bills,now) || !validIncome(data.income) || !validExtras(data,now) || !str(data.name,32) || !Object.hasOwn(currencies,data.currency) ||
        typeof data.hidden!=='boolean' || typeof data.setup!=='boolean' || !money(data.opening)|| data.opening<0 ||
        !validDay(data.until) || !group(data.plans,50)|| !group(data.habits,100)|| !group(data.goals,200)||
        !group(data.entries,25000))return false
+    if(data.entries.some(e=>e.skip!==undefined&&e.skip!==true))return false
     const refs=new Set()
     for(const e of data.entries) {
       if(!money(e.amount)||!validDay(e.date)||e.date>now|| !str(e.note,100) || !str(e.ref,80))return false
@@ -259,6 +261,7 @@ export function migrate(d) {
   if(d?.version===1) {
     d.bills??=[]
     d.income??=null
+    d.skips??=[{id:'coffee',title:'Coffee',icon:'Coffee',amount:400},{id:'takeaway',title:'Takeaway',icon:'Burger',amount:1500},{id:'taxi',title:'Taxi',icon:'Taxi',amount:1200}]
   }
   return d
 }
@@ -389,3 +392,21 @@ const hints=[
 ]
 export const guessCategory=title=>hints.find(([r])=>r.test(title))?.[2]||''
 export const billIcon=b=>hints.find(([r])=>r.test(b.title))?.[1]||billCategories[b.category]
+
+const validExtras=(data,now)=>{
+  if(data.skips!==undefined&&!(Array.isArray(data.skips)&&data.skips.length<=12&&new Set(data.skips.map(s=>s.id)).size===data.skips.length&&
+    data.skips.every(s=>/^[\w-]{1,64}$/.test(s.id)&&typeof s.title==='string'&&s.title.trim()&&s.title.length<=24&&skipIcons.includes(s.icon)&&
+      Number.isSafeInteger(s.amount)&&s.amount>0&&s.amount<=1e9)))return false
+  return data.patches===undefined||!!data.patches&&typeof data.patches==='object'&&!Array.isArray(data.patches)&&
+    Object.entries(data.patches).length<=60&&Object.entries(data.patches).every(([k,d])=>/^[a-z0-9]{1,16}$/.test(k)&&validDay(d)&&d<=now)
+}
+// A spreadsheet of everything that moved. Cells starting with a symbol get a
+// quote mark in front, so no spreadsheet app treats a note as a formula.
+export function spreadsheet(data) {
+  const cell=v=>{const s=/^[=+\-@\t\r]/.test(String(v))&&typeof v==='string'?"'"+v:String(v);return /[",\n]/.test(s)?'"'+s.replaceAll('"','""')+'"':s}
+  const rows=[['Date','Type','Name','Amount','Currency']]
+  for(const e of data.entries)if(e.amount)rows.push([e.date,e.amount<0?'Withdrawal':e.skip?'Skipped it':'Deposit',e.note,e.amount/100,data.currency])
+  for(const b of data.bills)for(const p of b.paid)rows.push([p.on,'Bill',b.title,-p.amount/100,b.currency])
+  for(const h of data.habits)for(const d of h.done)rows.push([d,'Habit',h.title,h.log?.[d]??'',''])
+  return '\ufeff'+[rows[0],...rows.slice(1).sort((a,b)=>a[0].localeCompare(b[0]))].map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n'
+}

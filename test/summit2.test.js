@@ -3,7 +3,9 @@ import test from 'node:test'
 import {readFileSync} from 'node:fs'
 import {fresh,validate,migrate,add,addMonths,streak,bestStreak,habitRate,scheduled,bump,countOn,restDay,setPaused,paused,
   weekStats,daily,reaching,campsPassed,pastBalances,pots,unpotted,pace,payPeriod,budget,billCosts,billIcon,guessCategory,balance} from '../model.js'
-import {icons} from '../icons.js'
+import {icons as lines} from '../icons.js'
+import {solid} from '../icons-solid.js'
+const icons={...solid,...lines}
 import * as model from '../model.js'
 import {ticks} from '../chart.js'
 import {rule,buildCalendar} from '../calendar.js'

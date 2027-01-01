@@ -1,1 +1,1 @@
-{"private":true,"type":"module","name":"summit-daily","version":"2.0.0","scripts":{"test":"node --test","stamp":"node tools/stamp.js"}}
+{"private":true,"type":"module","name":"summit-daily","version":"3.0.0","scripts":{"test":"node --test","stamp":"node tools/stamp.js"}}
