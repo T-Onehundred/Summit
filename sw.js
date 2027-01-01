@@ -1,7 +1,7 @@
 // Keeps one complete copy of Summit for offline use. Every file in a copy comes
 // from the same build, so a dropped connection can never mix old and new.
 // Never intercept other projects on this host.
-const build = '93c26b03'
+const build = '20af5c58'
 const scope = new URL(self.registration.scope)
 const prefix = 'summit:' + scope.pathname + ':'
 const cache = prefix + build

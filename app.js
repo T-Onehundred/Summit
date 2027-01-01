@@ -1055,10 +1055,10 @@ function quickAdd() {
     })
   const field=sheet.querySelector('[name=say]')
   field.oninput=()=>{
-    const u=hear(field.value),box=$('#heard'),d=u&&describe(u)
+    const u=hear(field.value),box=$('#heard'),d=u&&describe(u),already=!!box.querySelector('.heard')
     sheet.querySelector('.err').textContent=''
     sheet.querySelector('.bigkeys').classList.toggle('quiet',!!u)
-    box.innerHTML=u?`<button type="submit" class="heard">${tile(d[0],22,true)}<span class="grow"><b>${esc(d[1])}</b><small>${esc(d[2])}</small></span><span class="go">${icon('Check',20)}</span></button>`:
+    box.innerHTML=u?`<button type="submit" class="heard${already?' still':''}">${tile(d[0],22,true)}<span class="grow"><b>${esc(d[1])}</b><small>${esc(d[2])}</small></span><span class="go">${icon('Check',20)}</span></button>`:
       field.value.trim().length>3?'<p class="hint">Keep going. An amount, a name or a day helps.</p>':''
   }
   // The example changes while the box waits, so people see what it understands.

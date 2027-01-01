@@ -998,3 +998,4 @@ button.banner{width:100%;margin-top:0}
 .climbtext{transition:opacity .18s}
 .climb:has(.pulling) .climbtext{opacity:.2}
 @media(min-width:781px){.campcard{background-size:auto,cover;background-position:0 0,50% 32%}}
+.heard.still{animation:none}
