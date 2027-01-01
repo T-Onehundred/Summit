@@ -1,3 +1,3 @@
 // The build is stamped by `npm run stamp`. Change VERSION by hand.
-export const VERSION='2.0'
-export const BUILD='05fbdb1a'
+export const VERSION='3.0'
+export const BUILD='93c26b03'

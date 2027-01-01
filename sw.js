@@ -1,12 +1,12 @@
 // Keeps one complete copy of Summit for offline use. Every file in a copy comes
 // from the same build, so a dropped connection can never mix old and new.
 // Never intercept other projects on this host.
-const build = '05fbdb1a'
+const build = '93c26b03'
 const scope = new URL(self.registration.scope)
 const prefix = 'summit:' + scope.pathname + ':'
 const cache = prefix + build
-const assets = ['./','./index.html','./styles.css','./app.js','./starter.js','./version.js','./chart.js','./climb.js','./calendar.js',
-  './model.js','./icons.js','./manifest.webmanifest','./assets/logo.svg','./assets/summit.webp',
+const assets = ['./','./index.html','./styles.css','./app.js','./starter.js','./version.js','./chart.js','./climb.js','./calendar.js','./patches.js','./phrases.js','./sound.js',
+  './model.js','./icons.js','./icons-solid.js','./manifest.webmanifest','./assets/logo.svg','./assets/summit.webp',
   './assets/400Regular.woff','./assets/700Bold.woff','./assets/app-180.png','./assets/app-192.png','./assets/app-512.png']
 const allowed = new Set(assets.map(p => new URL(p,scope).href))
 self.addEventListener('install',event=>{

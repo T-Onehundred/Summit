@@ -16,6 +16,18 @@ An offline-capable daily savings, habit and goal tracker built with HTML, CSS an
 - **Goals** can count check-ins, follow your balance, be a pot, or be logged by hand. Each one says whether you are on pace.
 - **Undo** appears after every change.
 
+### New in Summit 3
+
+- **Pull to save.** On Savings, hold the light and pull. The rope pays out in notches, and the light climbs by what the amount is really worth.
+- **Type it.** The + button reads plain sentences: `saved 50 from selling my bike`, `netflix 10.99 monthly on the 12th`, `gym done`, `skipped coffee`, `paid rent`, `goal read 12 books by december`. It shows what it understood and waits for a tap.
+- **Skip it, bank it.** One tap logs the price of something you didn't buy. Edit the list in Settings.
+- **Patches.** Fourteen, worked out from real entries and dated to the day they were earned. Once earned they stay, even if a target changes.
+- **The sky** follows the clock, with the real phase of the moon. Each star is one of your perfect days.
+- **Swipe** a habit or bill right to settle it, left for the other option. **Slide** a thumb along the bottom bar to switch screens.
+- **Hold the dots** to peek when amounts are hidden.
+- **Share cards** are see-through PNGs with no amounts on them.
+- **Settings** has sounds (off until you turn them on), touch feedback, calmer motion, a start screen, a cover for amounts at opening, and a spreadsheet export.
+
 The balance equals the opening amount plus logged deposits less withdrawals. The projection adds unlogged payments dated today through the chosen date. There is no interest model, bank integration or movement of money.
 
 ## Data and installation
@@ -38,11 +50,15 @@ Use a recent Node.js version. There is no build step and nothing to install. Ser
 | --- | --- |
 | `model.js` | Dates, money, habits, bills, pots and validation. No screen code. |
 | `app.js` | Screens, forms and saving |
-| `climb.js`, `chart.js` | The mountain and the balance chart |
+| `climb.js`, `chart.js` | The mountain, the sky, the share card and the balance chart |
+| `patches.js` | Patches: who has earned what, and the needlework |
+| `phrases.js` | Turns a typed sentence into something to save |
+| `sound.js` | Every sound, made in code |
+| `icons.js`, `icons-solid.js` | Line icons for controls, solid ones for things |
 | `calendar.js` | Calendar reminders |
 | `sw.js`, `version.js`, `tools/stamp.js` | Offline copy and updates |
 
-The interface uses DM Sans and Lucide icons. Licence files are bundled with the assets.
+The interface uses DM Sans, Lucide icons and Phosphor icons. Licence files are bundled with the assets.
 
 ## GitHub Pages
 
