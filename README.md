@@ -4,28 +4,43 @@ An offline-capable daily savings, habit and goal tracker built with HTML, CSS an
 
 ## Using the tracker
 
-- **Overview** shows how much is saved and what the balance could be on a chosen date. Tap the date to try 1, 3, 6 or 12 months or any custom date. Drag across the chart or use the arrow keys to read the end-of-day balance.
-- **Savings** supports one-off, weekly, fortnightly and monthly plans. The alternate amount applies to every second occurrence starting with the second payment. Use a second schedule to change the amount from a specific date. Overlapping schedules are added together.
-- **Log deposit** under the chart defaults to the next scheduled payment. Select Extra deposit to leave planned payments unchanged. A linked payment replaces the planned amount, even when paid early or at a different value. Activity records can be edited or deleted.
-- **Projection breakdown** shows monthly totals. Past unpaid deposits are excluded. Unlogged payments from the past 60 days can be reviewed on the Savings screen. The What if slider models extra money on each remaining deposit without changing the plan.
-- **Bills** creates one-off or recurring due dates. Tap a check to mark a payment or open a bill to enter the actual amount and date. Automatic payments still require confirmation. Monthly totals use the due month and keep currencies separate. Bills never deduct from the savings balance. To stop a recurring bill, edit the end date to retain earlier payments.
-- **Habits** lets you choose days, review the calendar, mark previous days and view streaks. Tap a habit icon to edit its schedule. Check-ins count against any linked goal.
-- **Goals** can count check-ins, follow your current balance or track manual progress. The example fitness and reading goals can be edited or removed.
-- **Settings** includes a name, currency, display mask, backup and restore. Currency changes relabel amounts without conversion.
+- **Overview** opens with today in one line: habits left, bills due and the next deposit. The chart shows where your balance has been (pale) and where your plan takes it (bright). Drag across it, or use the arrow keys, to read any day.
+- **Savings** draws your target on the mountain. Height is money, so half way up is half saved. There are camps at 25, 50 and 75%, each with the date you reached it or are due to. Slide a finger up the ridge to read any amount. The ring near the top is where your plan gets to by the projection date.
+- **What if** models extra money on each remaining deposit and shows how much sooner you would reach the target. **Add it to my plan** makes it real.
+- **Pots** split your savings by purpose. They never change the balance and never block a withdrawal. If pots hold more than you have saved, Summit says so.
+- **Deposit plans** can be one-off, weekly, fortnightly or monthly. The alternate amount applies to every second payment. Overlapping plans are added together. A logged payment replaces its planned amount, even when early or different.
+- **Bills** shows the month as a strip, with taller marks for bigger bills. Bills that go out automatically ask for one tap to confirm after the date, and are not called overdue. When you add a bill that started in the past, its earlier payments can be marked paid in one go. Bills never deduct from savings. To stop a bill, give it an end date.
+- **Payday** takes the bills and planned savings between one payday and the next off your take-home pay. Only bills in your main currency are counted.
+- **Reminders** creates a calendar file with your due dates, deposits and an optional evening check-in. The phone's calendar does the alerting, so it works with Summit closed.
+- **Habits** can be ticked once or counted towards a daily number. Tap an icon for its history. Taking a day off or pausing keeps the streak. Drag to reorder.
+- **Goals** can count check-ins, follow your balance, be a pot, or be logged by hand. Each one says whether you are on pace.
+- **Undo** appears after every change.
 
-The balance equals the opening amount plus logged deposits less withdrawals. The projection adds unlogged payments dated today through the inclusive forecast date. The chart joins scheduled points visually. Readouts use the exact day. There is no interest model, bank integration or movement of money.
+The balance equals the opening amount plus logged deposits less withdrawals. The projection adds unlogged payments dated today through the chosen date. There is no interest model, bank integration or movement of money.
 
 ## Data and installation
 
-New entries are kept in local storage on the current origin in this browser. There is no cloud sync. Use **Settings → Export backup** before moving to another device, clearing browser data or installing the app. Use **Restore backup** on the destination. JSON backups include private records in plain text. Keep them out of source control. The eye icon is a display mask. Editing forms still show amounts.
+New entries are kept in local storage on the current origin in this browser. There is no cloud sync. Use **Settings → Backup and restore** before moving to another device, clearing browser data or installing the app. Restore it on the destination. Summit also keeps one automatic copy from before the first change of each day, for when something goes wrong. JSON backups include private records in plain text. Keep them out of source control. The eye icon hides amounts on screen. Editing forms still show amounts.
 
-Use a trusted hosting origin. Other applications hosted on the same origin can share browser storage. The public distribution includes only static application files and no account data. The service worker caches the static interface after the first successful online load and is scoped to this folder. A personalised, owner-only preview should stay private and avoids offline caching.
+Use a trusted hosting origin. Other applications hosted on the same origin can share browser storage. The public distribution includes only static application files and no account data. The service worker keeps one complete copy of the interface after the first online load and is scoped to this folder. Later versions download in the background and wait for the Update button. A personalised, owner-only preview should stay private and avoids offline caching.
 
 To install on iPhone, open the tracker in Safari, open Share, choose Add to Home Screen and tap Add. Open it from the icon for daily use.
 
 ## Development
 
-Use a recent Node.js version and run `node --test`. Serve the static folder over HTTP or HTTPS. The application uses native modules. All assets use relative paths.
+Use a recent Node.js version. There is no build step and nothing to install. Serve the folder over HTTP or HTTPS.
+
+1. Make your change.
+2. Run `npm run stamp`. It fingerprints the files so phones notice the new version.
+3. Run `npm test`. It fails if the stamp is out of date.
+
+| File | What it does |
+| --- | --- |
+| `model.js` | Dates, money, habits, bills, pots and validation. No screen code. |
+| `app.js` | Screens, forms and saving |
+| `climb.js`, `chart.js` | The mountain and the balance chart |
+| `calendar.js` | Calendar reminders |
+| `sw.js`, `version.js`, `tools/stamp.js` | Offline copy and updates |
 
 The interface uses DM Sans and Lucide icons. Licence files are bundled with the assets.
 
